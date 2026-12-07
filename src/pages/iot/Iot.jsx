@@ -34,7 +34,23 @@ import {
   technicalPrimer,
   faqList,
 } from "./iotData";
+import { EMAILJS_TEMPLATES, sendEmail } from "../../utils/emailService";
+import { validateField, validateForm } from "../../utils/formValidation";
 import "./Iot.scss";
+
+const DEFAULT_EDUCATION = "+2 Alumni";
+
+const validationRules = {
+  name: { required: true, minLength: 3, label: "Full Name" },
+  email: { required: false, email: true, label: "Email Address" },
+  phone: { required: true, phone: true, label: "Phone / WhatsApp" },
+  education: { required: true, label: "Current Background / Education" },
+};
+
+const ERROR_TEXT_STYLE = {
+  fontSize: "12.5px",
+  color: "#ff6b6b",
+};
 
 export default function Iot() {
   const [activeNav, setActiveNav] = useState("overview");
@@ -44,13 +60,10 @@ export default function Iot() {
   const [faqCategory, setFaqCategory] = useState("All");
 
   // Demo Registration Form State
-  const [formData, setFormData] = useState({
-    name: "",
-    email: "",
-    phone: "",
-    background: "+2 Alumni",
-    message: "",
-  });
+  const [formData, setFormData] = useState({});
+  const [errors, setErrors] = useState({});
+  const [isSending, setIsSending] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [isSubmitted, setIsSubmitted] = useState(false);
 
   // Quick icon map helper
@@ -94,10 +107,83 @@ export default function Iot() {
       ? faqList
       : faqList.filter((f) => f.category.includes(faqCategory));
 
-  const handleFormSubmit = (e) => {
+  const handleFieldChange = (e) => {
+    const { name, value } = e.target;
+
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+
+    if (errors[name]) {
+      setErrors((prev) => ({
+        ...prev,
+        [name]: validateField(value, validationRules[name], name),
+      }));
+    }
+
+    if (submitError) {
+      setSubmitError("");
+    }
+  };
+
+  const handleFieldBlur = (e) => {
+    const { name, value } = e.target;
+    const error = validateField(value, validationRules[name], name);
+    if (error || errors[name]) {
+      setErrors((prev) => ({
+        ...prev,
+        [name]: error,
+      }));
+    }
+  };
+
+  const handleFormSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.phone) return;
-    setIsSubmitted(true);
+    if (isSending) return;
+
+    const dataToValidate = {
+      ...formData,
+      education: formData.education ?? DEFAULT_EDUCATION,
+    };
+
+    const validationErrors = validateForm(dataToValidate, validationRules);
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
+      setSubmitError("");
+      return;
+    }
+
+    setIsSending(true);
+    setSubmitError("");
+
+    const messageText = String(formData.message ?? "").trim();
+    const templateParams = {
+      form_type: "IoT Program",
+      name: String(formData.name ?? "").trim(),
+      email: String(formData.email ?? "").trim() || "Not provided",
+      phone: String(formData.phone ?? "").trim(),
+      education: dataToValidate.education,
+      background: dataToValidate.education,
+      message: [
+        "[IoT & Robotics Lab - Express Interest]",
+        `Background / Education: ${dataToValidate.education}`,
+        messageText
+          ? `Questions / Interests: ${messageText}`
+          : "Questions / Interests: None provided",
+      ].join("\n"),
+    };
+
+    try {
+      await sendEmail(templateParams, EMAILJS_TEMPLATES.IOT);
+      setIsSubmitted(true);
+      setErrors({});
+    } catch (error) {
+      console.error("EmailJS error:", error);
+      setSubmitError("Failed to submit your interest. Please try again later.");
+    } finally {
+      setIsSending(false);
+    }
   };
 
   // Scroll spy to update active section in sub-navigation
@@ -575,68 +661,109 @@ export default function Iot() {
                     className="btn-primary-glow"
                     onClick={() => {
                       setIsSubmitted(false);
-                      setFormData({
-                        name: "",
-                        email: "",
-                        phone: "",
-                        background: "+2 Alumni",
-                        message: "",
-                      });
+                      setFormData({});
+                      setErrors({});
+                      setSubmitError("");
                     }}
                   >
                     Submit Another Inquiry
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleFormSubmit} className="register-form">
+                <form
+                  onSubmit={handleFormSubmit}
+                  className="register-form"
+                  noValidate
+                >
                   <h3>Express Your Interest</h3>
                   <p>Zero commitment. Let us know you're interested and we'll keep you in the loop.</p>
 
                   <div className="form-group">
-                    <label>Full Name *</label>
+                    <label htmlFor="iot-name">Full Name *</label>
                     <input
+                      id="iot-name"
                       type="text"
+                      name="name"
                       required
                       placeholder="e.g. Aarav Sharma"
-                      value={formData.name}
-                      onChange={(e) =>
-                        setFormData({ ...formData, name: e.target.value })
+                      value={formData.name ?? ""}
+                      onChange={handleFieldChange}
+                      onBlur={handleFieldBlur}
+                      disabled={isSending}
+                      aria-invalid={Boolean(errors.name)}
+                      style={
+                        errors.name ? { borderColor: "#ff6b6b" } : undefined
                       }
                     />
+                    {errors.name && (
+                      <span style={ERROR_TEXT_STYLE}>{errors.name}</span>
+                    )}
                   </div>
 
                   <div className="form-row">
                     <div className="form-group">
-                      <label>Email Address</label>
+                      <label htmlFor="iot-email">Email Address</label>
                       <input
+                        id="iot-email"
                         type="email"
+                        name="email"
                         placeholder="you@domain.com"
-                        value={formData.email}
-                        onChange={(e) =>
-                          setFormData({ ...formData, email: e.target.value })
+                        value={formData.email ?? ""}
+                        onChange={handleFieldChange}
+                        onBlur={handleFieldBlur}
+                        disabled={isSending}
+                        aria-invalid={Boolean(errors.email)}
+                        style={
+                          errors.email
+                            ? { borderColor: "#ff6b6b" }
+                            : undefined
                         }
                       />
+                      {errors.email && (
+                        <span style={ERROR_TEXT_STYLE}>{errors.email}</span>
+                      )}
                     </div>
                     <div className="form-group">
-                      <label>Phone / WhatsApp *</label>
+                      <label htmlFor="iot-phone">Phone / WhatsApp *</label>
                       <input
+                        id="iot-phone"
                         type="tel"
+                        name="phone"
                         required
                         placeholder="98XXXXXXXX"
-                        value={formData.phone}
-                        onChange={(e) =>
-                          setFormData({ ...formData, phone: e.target.value })
+                        value={formData.phone ?? ""}
+                        onChange={handleFieldChange}
+                        onBlur={handleFieldBlur}
+                        disabled={isSending}
+                        aria-invalid={Boolean(errors.phone)}
+                        style={
+                          errors.phone
+                            ? { borderColor: "#ff6b6b" }
+                            : undefined
                         }
                       />
+                      {errors.phone && (
+                        <span style={ERROR_TEXT_STYLE}>{errors.phone}</span>
+                      )}
                     </div>
                   </div>
 
                   <div className="form-group">
-                    <label>Current Background / Education</label>
+                    <label htmlFor="iot-education">
+                      Current Background / Education
+                    </label>
                     <select
-                      value={formData.background}
-                      onChange={(e) =>
-                        setFormData({ ...formData, background: e.target.value })
+                      id="iot-education"
+                      name="education"
+                      value={formData.education ?? DEFAULT_EDUCATION}
+                      onChange={handleFieldChange}
+                      onBlur={handleFieldBlur}
+                      disabled={isSending}
+                      aria-invalid={Boolean(errors.education)}
+                      style={
+                        errors.education
+                          ? { borderColor: "#ff6b6b" }
+                          : undefined
                       }
                     >
                       <option value="+2 Alumni">+2 Science / Computer Alumni</option>
@@ -645,22 +772,80 @@ export default function Iot() {
                       <option value="Software Developer">Working Software Developer / Coder</option>
                       <option value="Hobbyist / Other">Tech Enthusiast / Other</option>
                     </select>
+                    {errors.education && (
+                      <span style={ERROR_TEXT_STYLE}>{errors.education}</span>
+                    )}
                   </div>
 
                   <div className="form-group">
-                    <label>Any Questions or Specific Interests?</label>
+                    <label htmlFor="iot-message">
+                      Any Questions or Specific Interests?
+                    </label>
                     <textarea
+                      id="iot-message"
                       rows="3"
+                      name="message"
                       placeholder="e.g., Interested in maze robots and IoT sensors..."
-                      value={formData.message}
-                      onChange={(e) =>
-                        setFormData({ ...formData, message: e.target.value })
-                      }
+                      value={formData.message ?? ""}
+                      onChange={handleFieldChange}
+                      disabled={isSending}
                     ></textarea>
                   </div>
 
-                  <button type="submit" className="btn-submit">
-                    Submit My Interest <FaArrowRight />
+                  {submitError && (
+                    <div
+                      role="alert"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        padding: "12px 14px",
+                        borderRadius: "8px",
+                        fontSize: "13.5px",
+                        fontWeight: 500,
+                        background: "rgba(255, 107, 107, 0.12)",
+                        border: "1px solid rgba(255, 107, 107, 0.45)",
+                        color: "#ff8787",
+                      }}
+                    >
+                      <span>{submitError}</span>
+                      <button
+                        type="button"
+                        aria-label="Dismiss error"
+                        onClick={() => setSubmitError("")}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          color: "inherit",
+                          fontSize: "18px",
+                          lineHeight: 1,
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        &times;
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="btn-submit"
+                    disabled={isSending}
+                    style={
+                      isSending
+                        ? { opacity: 0.7, cursor: "not-allowed" }
+                        : undefined
+                    }
+                  >
+                    {isSending ? (
+                      "Sending..."
+                    ) : (
+                      <>
+                        Submit My Interest <FaArrowRight />
+                      </>
+                    )}
                   </button>
                 </form>
               )}
